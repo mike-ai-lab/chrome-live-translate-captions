@@ -1,0 +1,26 @@
+[22:49:37] Ready, tab=900074616
+[22:49:48] Start: tab=900074616 lang=fr-FR
+[22:49:48] Capture OK, tracks=1
+[22:49:48] Recognition starting, lang="fr-FR"
+[22:49:48] ERROR: not-allowed — mic permission denied in popup context
+[22:49:48] Stopped
+[22:49:49] Start: tab=900074616 lang=fr-FR
+[22:49:49] Capture OK, tracks=1
+[22:49:49] Recognition starting, lang="fr-FR"
+[22:49:49] ERROR: not-allowed — mic permission denied in popup context
+[22:49:49] Stopped
+[22:49:50] Start: tab=900074616 lang=fr-FR
+[22:49:50] Capture OK, tracks=1
+[22:49:50] Recognition starting, lang="fr-FR"
+[22:49:50] ERROR: not-allowed — mic permission denied in popup context
+[22:49:50] Stopped
+[22:49:51] Start: tab=900074616 lang=fr-FR
+[22:49:51] Capture OK, tracks=1
+[22:49:51] Recognition starting, lang="fr-FR"
+[22:49:51] ERROR: not-allowed — mic permission denied in popup context
+[22:49:51] Stopped
+[22:49:52] Start: tab=900074616 lang=fr-FR
+[22:49:52] Capture OK, tracks=1
+[22:49:52] Recognition starting, lang="fr-FR"
+[22:49:52] ERROR: not-allowed — mic permission denied in popup context
+[22:49:52] Stopped
