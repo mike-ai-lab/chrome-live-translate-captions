@@ -3,98 +3,167 @@
 <head>
   <meta charset="utf-8">
   <style>
-    body { width: 320px; padding: 15px; font-family: Arial; margin: 0; }
-    h3 { margin-top: 0; font-size: 16px; }
-    label { display: block; margin: 8px 0 4px; font-weight: bold; font-size: 13px; }
-    select, button { width: 100%; padding: 8px; margin: 4px 0; box-sizing: border-box; }
-    button { background: #4CAF50; color: white; border: none; cursor: pointer; border-radius: 4px; font-size: 13px; }
-    button:hover { opacity: 0.85; }
-    #stopBtn { background: #f44336; }
-    #status { margin-top: 8px; font-size: 12px; color: #555; min-height: 16px; }
+    * { box-sizing: border-box; }
+    body { width: 320px; padding: 14px; font-family: Arial, sans-serif; margin: 0; background: #f9f9f9; color: #222; }
 
-    .settings { margin-top: 15px; padding-top: 15px; border-top: 1px solid #ddd; }
-    .row { display: flex; gap: 10px; align-items: center; margin: 6px 0; }
-    .row label { margin: 0; flex: 1; font-size: 12px; }
-    .row input { flex: 1; }
-    input[type="range"] { padding: 0; width: 100%; }
-    input[type="color"] { height: 32px; padding: 2px; }
-    .val { font-size: 12px; color: #666; text-align: right; min-width: 38px; }
-    #applyBtn { background: #2196F3; margin-top: 8px; }
+    h3 { margin: 0 0 12px; font-size: 15px; color: #333; }
 
-    #debugSection { margin-top: 12px; padding-top: 12px; border-top: 1px solid #ddd; }
-    #debugToggle { background: #555; font-size: 11px; padding: 5px 8px; }
-    #debugLog {
-      display: none; margin-top: 6px; background: #111; color: #0f0;
-      font-family: monospace; font-size: 10px; padding: 6px;
-      height: 140px; overflow-y: auto; border-radius: 4px;
-      white-space: pre-wrap; word-break: break-all;
+    /* Mode selector */
+    .mode-row { display: flex; gap: 6px; margin-bottom: 10px; }
+    .mode-btn {
+      flex: 1; padding: 7px 4px; font-size: 12px; font-weight: bold;
+      border: 2px solid #ccc; border-radius: 6px; background: #fff;
+      cursor: pointer; color: #555; transition: all 0.15s;
     }
-    #clearLog { background: #333; font-size: 11px; padding: 3px 8px; margin-top: 3px; display: none; }
+    .mode-btn.active { border-color: #4CAF50; background: #e8f5e9; color: #2e7d32; }
+
+    label { display: block; margin: 8px 0 3px; font-size: 12px; color: #444; }
+    select { width: 100%; padding: 7px; font-size: 13px; border: 1px solid #ccc; border-radius: 5px; background: #fff; }
+
+    /* Main action buttons */
+    .btn { width: 100%; padding: 9px; margin: 5px 0; border: none; cursor: pointer; border-radius: 5px; font-size: 13px; font-weight: bold; transition: opacity 0.15s; }
+    .btn:hover { opacity: 0.88; }
+    #startBtn  { background: #4CAF50; color: #fff; }
+    #stopBtn   { background: #f44336; color: #fff; display: none; }
+
+    /* Status bar */
+    #status {
+      margin: 6px 0; font-size: 12px; min-height: 18px; padding: 5px 8px;
+      border-radius: 4px; display: none;
+    }
+    #status.info  { display: block; background: #e3f2fd; color: #1565c0; }
+    #status.error { display: block; background: #ffebee; color: #c62828; }
+    #status.ok    { display: block; background: #e8f5e9; color: #2e7d32; }
+
+    /* Collapsible sections */
+    .section { margin-top: 10px; border: 1px solid #ddd; border-radius: 6px; background: #fff; overflow: hidden; }
+    .section-header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 12px; cursor: pointer; font-size: 12px; font-weight: bold;
+      color: #444; user-select: none;
+    }
+    .section-header:hover { background: #f0f0f0; }
+    .section-arrow { font-size: 10px; transition: transform 0.2s; }
+    .section-body { display: none; padding: 10px 12px; border-top: 1px solid #eee; }
+    .section.open .section-body  { display: block; }
+    .section.open .section-arrow { transform: rotate(180deg); }
+
+    /* Settings rows */
+    .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+    .row label { margin: 0; flex: 1; font-size: 12px; }
+    input[type="range"] { flex: 1.5; padding: 0; }
+    input[type="color"]  { height: 30px; padding: 2px; border: 1px solid #ccc; border-radius: 3px; }
+    .val { font-size: 11px; color: #777; min-width: 36px; text-align: right; }
+    #applyBtn { background: #2196F3; color: #fff; margin-top: 6px; }
+
+    /* Debug section */
+    #debugLog {
+      background: #111; color: #0f0; font-family: monospace; font-size: 10px;
+      padding: 6px; height: 150px; overflow-y: auto; border-radius: 4px;
+      white-space: pre-wrap; word-break: break-all; margin-top: 6px;
+    }
+    .debug-actions { display: flex; gap: 6px; margin-top: 6px; }
+    .debug-actions button {
+      flex: 1; padding: 4px 6px; font-size: 11px; border: none; border-radius: 4px;
+      cursor: pointer; font-weight: bold;
+    }
+    #copyLogBtn  { background: #2196F3; color: #fff; }
+    #clearLogBtn { background: #555; color: #fff; }
   </style>
 </head>
 <body>
-  <h3>Video Translator</h3>
+  <h3>🎬 Video Translator</h3>
 
-  <label>Source Language:</label>
-  <select id="sourceLang">
-    <option value="auto">Auto Detect</option>
-    <option value="es-ES">Spanish</option>
-    <option value="fr-FR">French</option>
-    <option value="de-DE">German</option>
-    <option value="it-IT">Italian</option>
-    <option value="pt-PT">Portuguese</option>
-    <option value="ja-JP">Japanese</option>
-    <option value="ko-KR">Korean</option>
-    <option value="zh-CN">Chinese</option>
-    <option value="ru-RU">Russian</option>
-    <option value="ar-SA">Arabic</option>
-    <option value="hi-IN">Hindi</option>
-    <option value="tr-TR">Turkish</option>
-    <option value="pl-PL">Polish</option>
-    <option value="nl-NL">Dutch</option>
-    <option value="sv-SE">Swedish</option>
-  </select>
-
-  <button id="startBtn">Start Translation</button>
-  <button id="stopBtn" style="display:none;">Stop</button>
-  <div id="status"></div>
-
-  <div class="settings">
-    <h3>Caption Style</h3>
-    <div class="row">
-      <label>Font Size:</label>
-      <input type="range" id="fontSize" min="12" max="48" value="20">
-      <span class="val" id="fontSizeVal">20px</span>
-    </div>
-    <div class="row">
-      <label>Text Color:</label>
-      <input type="color" id="textColor" value="#ffffff">
-    </div>
-    <div class="row">
-      <label>Background:</label>
-      <input type="color" id="bgColor" value="#000000">
-    </div>
-    <div class="row">
-      <label>BG Opacity:</label>
-      <input type="range" id="bgOpacity" min="0" max="100" value="85">
-      <span class="val" id="bgOpacityVal">85%</span>
-    </div>
-    <label>Font:</label>
-    <select id="fontFamily">
-      <option value="Arial">Arial</option>
-      <option value="Helvetica">Helvetica</option>
-      <option value="Georgia">Georgia</option>
-      <option value="Verdana">Verdana</option>
-      <option value="Times New Roman">Times New Roman</option>
-      <option value="Courier New">Courier New</option>
-    </select>
-    <button id="applyBtn">Apply Style</button>
+  <!-- Mic permission warning (shown only if not granted) -->
+  <div id="micWarning" style="display:none; background:#fff3e0; border:1px solid #ffb300; border-radius:5px; padding:8px 10px; margin-bottom:10px; font-size:12px; color:#e65100;">
+    ⚠️ Microphone not allowed yet.
+    <a id="micFixLink" href="#" style="color:#1565c0; font-weight:bold; margin-left:4px;">Fix this →</a>
   </div>
 
-  <div id="debugSection">
-    <button id="debugToggle">Show Debug Log</button>
-    <button id="clearLog">Clear</button>
-    <div id="debugLog"></div>
+  <!-- Mode toggle -->
+  <div class="mode-row">
+    <button class="mode-btn active" id="modeTranslate">🌐 Translate to English</button>
+    <button class="mode-btn"        id="modeTranscribe">📝 Transcribe Only</button>
+  </div>
+
+  <!-- Source language (hidden in transcribe mode) -->
+  <div id="langRow">
+    <label>Audio Language (leave Auto if unsure):</label>
+    <select id="sourceLang">
+      <option value="auto">🔍 Auto Detect</option>
+      <option value="en-US">English</option>
+      <option value="es-ES">Spanish</option>
+      <option value="fr-FR">French</option>
+      <option value="de-DE">German</option>
+      <option value="it-IT">Italian</option>
+      <option value="pt-PT">Portuguese</option>
+      <option value="ro-RO">Romanian</option>
+      <option value="ja-JP">Japanese</option>
+      <option value="ko-KR">Korean</option>
+      <option value="zh-CN">Chinese (Simplified)</option>
+      <option value="ru-RU">Russian</option>
+      <option value="ar-SA">Arabic</option>
+      <option value="hi-IN">Hindi</option>
+      <option value="tr-TR">Turkish</option>
+      <option value="pl-PL">Polish</option>
+      <option value="nl-NL">Dutch</option>
+      <option value="sv-SE">Swedish</option>
+    </select>
+  </div>
+
+  <button class="btn" id="startBtn">▶ Start</button>
+  <button class="btn" id="stopBtn">■ Stop</button>
+  <div id="status"></div>
+
+  <!-- Caption Style (collapsed) -->
+  <div class="section" id="styleSection">
+    <div class="section-header" id="styleToggle">
+      Caption Style <span class="section-arrow">▼</span>
+    </div>
+    <div class="section-body">
+      <div class="row">
+        <label>Font Size:</label>
+        <input type="range" id="fontSize" min="12" max="48" value="20">
+        <span class="val" id="fontSizeVal">20px</span>
+      </div>
+      <div class="row">
+        <label>Text Color:</label>
+        <input type="color" id="textColor" value="#ffffff">
+      </div>
+      <div class="row">
+        <label>Background:</label>
+        <input type="color" id="bgColor" value="#000000">
+      </div>
+      <div class="row">
+        <label>BG Opacity:</label>
+        <input type="range" id="bgOpacity" min="0" max="100" value="85">
+        <span class="val" id="bgOpacityVal">85%</span>
+      </div>
+      <label>Font:</label>
+      <select id="fontFamily">
+        <option value="Arial">Arial</option>
+        <option value="Helvetica">Helvetica</option>
+        <option value="Georgia">Georgia</option>
+        <option value="Verdana">Verdana</option>
+        <option value="Times New Roman">Times New Roman</option>
+        <option value="Courier New">Courier New</option>
+      </select>
+      <button class="btn" id="applyBtn">Apply Style</button>
+    </div>
+  </div>
+
+  <!-- Debug Log (collapsed) -->
+  <div class="section" id="debugSection">
+    <div class="section-header" id="debugToggle">
+      Debug Log <span class="section-arrow">▼</span>
+    </div>
+    <div class="section-body">
+      <div id="debugLog"></div>
+      <div class="debug-actions">
+        <button id="copyLogBtn">📋 Copy Log</button>
+        <button id="clearLogBtn">🗑 Clear</button>
+      </div>
+    </div>
   </div>
 
   <script src="popup.js"></script>

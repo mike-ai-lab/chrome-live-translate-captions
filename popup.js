@@ -1,251 +1,240 @@
-// popup.js
-// Recognition runs HERE in the popup — no content script involvement for audio/speech.
-// Content script only receives caption text to display.
+// popup.js — UI only
+// Sends start/stop/settings commands to background.js.
+// All recognition and translation runs in offscreen.js (survives popup closing).
 
-let activeTab = null;
-let mediaStream = null;
-let audioContext = null;
-let sourceNode = null;
-let destNode = null;
-let recognition = null;
-let isRunning = false;
-const cache = new Map();
+let activeTab   = null;
+let isRunning   = false;
+let currentMode = 'translate';
+let pollTimer   = null;
+let logBuffer   = '';
+
+// ---- elements ---------------------------------------------------------------
+
+const startBtn       = document.getElementById('startBtn');
+const stopBtn        = document.getElementById('stopBtn');
+const statusEl       = document.getElementById('status');
+const debugLogEl     = document.getElementById('debugLog');
+const sourceLangEl   = document.getElementById('sourceLang');
+const langRowEl      = document.getElementById('langRow');
+const fontSizeEl     = document.getElementById('fontSize');
+const fontSizeValEl  = document.getElementById('fontSizeVal');
+const bgOpacityEl    = document.getElementById('bgOpacity');
+const bgOpacityValEl = document.getElementById('bgOpacityVal');
+
+// ---- collapsible sections ---------------------------------------------------
+
+document.getElementById('styleToggle').addEventListener('click', () => {
+  document.getElementById('styleSection').classList.toggle('open');
+});
+document.getElementById('debugToggle').addEventListener('click', () => {
+  document.getElementById('debugSection').classList.toggle('open');
+});
+
+// ---- mode toggle ------------------------------------------------------------
+
+document.getElementById('modeTranslate').addEventListener('click', () => setMode('translate'));
+document.getElementById('modeTranscribe').addEventListener('click', () => setMode('transcribe'));
+
+function setMode(mode) {
+  currentMode = mode;
+  document.getElementById('modeTranslate').classList.toggle('active', mode === 'translate');
+  document.getElementById('modeTranscribe').classList.toggle('active', mode === 'transcribe');
+  langRowEl.style.display = (mode === 'translate') ? 'block' : 'none';
+  log('Mode: ' + mode);
+}
 
 // ---- debug log --------------------------------------------------------------
 
-let debugVisible = false;
-const debugLog = document.getElementById('debugLog');
-
 function log(msg) {
   const time = new Date().toLocaleTimeString('en', { hour12: false });
-  debugLog.textContent += '[' + time + '] ' + msg + '\n';
-  debugLog.scrollTop = debugLog.scrollHeight;
+  logBuffer += '[' + time + '] ' + msg + '\n';
+  debugLogEl.textContent = logBuffer;
+  debugLogEl.scrollTop = debugLogEl.scrollHeight;
 }
 
-document.getElementById('debugToggle').addEventListener('click', () => {
-  debugVisible = !debugVisible;
-  debugLog.style.display = debugVisible ? 'block' : 'none';
-  document.getElementById('clearLog').style.display = debugVisible ? 'block' : 'none';
-  document.getElementById('debugToggle').textContent = debugVisible ? 'Hide Debug Log' : 'Show Debug Log';
+document.getElementById('copyLogBtn').addEventListener('click', () => {
+  navigator.clipboard.writeText(logBuffer).then(() => {
+    const btn = document.getElementById('copyLogBtn');
+    btn.textContent = '✅ Copied!';
+    setTimeout(() => { btn.textContent = '📋 Copy Log'; }, 1800);
+  }).catch(() => {
+    const ta = document.createElement('textarea');
+    ta.value = logBuffer;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  });
 });
-document.getElementById('clearLog').addEventListener('click', () => { debugLog.textContent = ''; });
+
+document.getElementById('clearLogBtn').addEventListener('click', () => {
+  logBuffer = '';
+  debugLogEl.textContent = '';
+});
+
+// ---- status bar -------------------------------------------------------------
+
+function setStatus(type, msg) {
+  statusEl.className = type;
+  statusEl.textContent = msg;
+  statusEl.style.display = type ? 'block' : 'none';
+}
 
 // ---- settings ---------------------------------------------------------------
 
 function loadSettings() {
-  chrome.storage.sync.get({
-    fontSize: 20, textColor: '#ffffff', bgColor: '#000000', bgOpacity: 85, fontFamily: 'Arial'
-  }, (s) => {
-    document.getElementById('fontSize').value = s.fontSize;
-    document.getElementById('fontSizeVal').textContent = s.fontSize + 'px';
-    document.getElementById('textColor').value = s.textColor;
-    document.getElementById('bgColor').value = s.bgColor;
-    document.getElementById('bgOpacity').value = s.bgOpacity;
-    document.getElementById('bgOpacityVal').textContent = s.bgOpacity + '%';
-    document.getElementById('fontFamily').value = s.fontFamily;
-  });
+  chrome.storage.sync.get(
+    { fontSize: 20, textColor: '#ffffff', bgColor: '#000000', bgOpacity: 85, fontFamily: 'Arial' },
+    (s) => {
+      fontSizeEl.value              = s.fontSize;
+      fontSizeValEl.textContent     = s.fontSize + 'px';
+      document.getElementById('textColor').value  = s.textColor;
+      document.getElementById('bgColor').value    = s.bgColor;
+      bgOpacityEl.value             = s.bgOpacity;
+      bgOpacityValEl.textContent    = s.bgOpacity + '%';
+      document.getElementById('fontFamily').value = s.fontFamily;
+    }
+  );
 }
 
-document.getElementById('fontSize').addEventListener('input', (e) => {
-  document.getElementById('fontSizeVal').textContent = e.target.value + 'px';
-});
-document.getElementById('bgOpacity').addEventListener('input', (e) => {
-  document.getElementById('bgOpacityVal').textContent = e.target.value + '%';
-});
+fontSizeEl.addEventListener('input',  (e) => { fontSizeValEl.textContent  = e.target.value + 'px'; });
+bgOpacityEl.addEventListener('input', (e) => { bgOpacityValEl.textContent = e.target.value + '%'; });
 
-document.getElementById('applyBtn').addEventListener('click', async () => {
+document.getElementById('applyBtn').addEventListener('click', () => {
   const settings = {
-    fontSize: parseInt(document.getElementById('fontSize').value),
-    textColor: document.getElementById('textColor').value,
-    bgColor: document.getElementById('bgColor').value,
-    bgOpacity: parseInt(document.getElementById('bgOpacity').value),
+    fontSize:   parseInt(fontSizeEl.value),
+    textColor:  document.getElementById('textColor').value,
+    bgColor:    document.getElementById('bgColor').value,
+    bgOpacity:  parseInt(bgOpacityEl.value),
     fontFamily: document.getElementById('fontFamily').value
   };
   chrome.storage.sync.set(settings);
-  sendToTab({ action: 'updateStyle', settings });
-  document.getElementById('status').textContent = 'Style applied!';
-  setTimeout(() => setStatus(isRunning), 1500);
+  // Send style update directly to content script
+  if (activeTab) {
+    chrome.tabs.sendMessage(activeTab.id, { action: 'updateStyle', settings }).catch(() => {});
+  }
+  setStatus('ok', 'Style applied.');
+  setTimeout(() => setStatus('', ''), 1800);
 });
 
-// ---- UI ---------------------------------------------------------------------
+// ---- mic permission check ---------------------------------------------------
 
-function setStatus(running) {
-  document.getElementById('status').textContent = running ? 'Translating...' : '';
-  document.getElementById('startBtn').style.display = running ? 'none' : 'block';
-  document.getElementById('stopBtn').style.display = running ? 'block' : 'none';
-}
-
-function sendToTab(msg) {
-  if (activeTab) chrome.tabs.sendMessage(activeTab.id, msg, { frameId: 0 }).catch(() => {});
-}
-
-// ---- translation ------------------------------------------------------------
-
-async function translateToEnglish(text) {
-  const key = 'auto:' + text;
-  if (cache.has(key)) return cache.get(key);
+async function checkMicPermission() {
   try {
-    const url = 'https://translate.googleapis.com/translate_a/single?client=gtx'
-      + '&sl=auto&tl=en&dt=t&q=' + encodeURIComponent(text);
-    const data = await (await fetch(url)).json();
-    const result = data[0].map(i => i[0]).join('');
-    cache.set(key, result);
-    if (cache.size > 100) cache.delete(cache.keys().next().value);
-    log('Translated: ' + result);
-    return result;
-  } catch (e) {
-    log('Translation error: ' + e.message);
-    return text;
-  }
+    const status = await navigator.permissions.query({ name: 'microphone' });
+    const warning = document.getElementById('micWarning');
+    warning.style.display = status.state !== 'granted' ? 'block' : 'none';
+    status.onchange = () => { warning.style.display = status.state !== 'granted' ? 'block' : 'none'; };
+  } catch (_) {}
 }
 
-// ---- recognition (runs in popup, no frame issues) ---------------------------
+document.getElementById('micFixLink').addEventListener('click', (e) => {
+  e.preventDefault();
+  chrome.runtime.openOptionsPage();
+});
 
-function startRecognition(sourceLang, stream) {
-  if (!('webkitSpeechRecognition' in window)) {
-    log('ERROR: webkitSpeechRecognition not available in popup');
-    sendToTab({ action: 'caption', text: 'Speech recognition not supported.' });
-    return;
-  }
+// ---- poll for errors/stop from offscreen ------------------------------------
 
-  // Fork stream: one path keeps tab audio playing, other feeds recognizer
-  audioContext = new AudioContext();
-  sourceNode = audioContext.createMediaStreamSource(stream);
-  sourceNode.connect(audioContext.destination); // keep audio audible
-
-  destNode = audioContext.createMediaStreamDestination();
-  sourceNode.connect(destNode);
-
-  recognition = new webkitSpeechRecognition();
-  recognition.continuous = true;
-  recognition.interimResults = true;
-  recognition.maxAlternatives = 1;
-  recognition.lang = (sourceLang === 'auto') ? '' : sourceLang;
-
-  log('Recognition starting, lang="' + recognition.lang + '"');
-
-  let lastFinal = '';
-
-  recognition.onstart = () => {
-    log('Recognition started OK');
-    sendToTab({ action: 'caption', text: 'Listening...', sticky: true });
-  };
-
-  recognition.onresult = async (event) => {
-    let finalText = '';
-    let interimText = '';
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      const t = event.results[i][0].transcript;
-      if (event.results[i].isFinal) finalText += t + ' ';
-      else interimText += t;
+function startPolling() {
+  pollTimer = setInterval(async () => {
+    const data = await chrome.storage.session.get(['lastError', 'sessionStopped', 'stopReason']);
+    if (data.lastError) {
+      log('Error: ' + data.lastError);
+      setStatus('error', data.lastError);
+      await chrome.storage.session.remove('lastError');
     }
-
-    if (!finalText && interimText.trim()) {
-      sendToTab({ action: 'caption', text: interimText.trim(), sticky: true });
-      return;
+    if (data.sessionStopped) {
+      log('Session ended: ' + (data.stopReason || 'unknown'));
+      isRunning = false;
+      startBtn.style.display = 'block';
+      stopBtn.style.display  = 'none';
+      if (statusEl.className !== 'error') setStatus('', '');
+      chrome.storage.session.remove(['isRunning', 'runningMode', 'runningTabId']);
+      stopPolling();
+      await chrome.storage.session.remove(['sessionStopped', 'stopReason']);
     }
-
-    const final = finalText.trim();
-    if (!final || final === lastFinal) return;
-    lastFinal = final;
-    log('Heard: ' + final);
-
-    const translated = await translateToEnglish(final);
-    sendToTab({ action: 'caption', text: translated, sticky: false });
-  };
-
-  recognition.onerror = (event) => {
-    if (event.error === 'not-allowed') {
-      log('ERROR: not-allowed — mic permission denied in popup context');
-      sendToTab({ action: 'caption', text: 'Error: mic permission denied.', sticky: true });
-      stopAll();
-      setStatus(false);
-    } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
-      log('Recognition error: ' + event.error);
-    }
-  };
-
-  recognition.onend = () => {
-    if (isRunning) {
-      setTimeout(() => {
-        if (isRunning && recognition) {
-          try { recognition.start(); } catch (_) {}
-        }
-      }, 250);
-    }
-  };
-
-  try {
-    recognition.start();
-  } catch (e) {
-    log('start() threw: ' + e.message);
-    sendToTab({ action: 'caption', text: 'Could not start: ' + e.message, sticky: true });
-    stopAll();
-    setStatus(false);
-  }
+  }, 800);
 }
 
-// ---- start / stop -----------------------------------------------------------
-
-function stopAll() {
-  isRunning = false;
-  if (recognition) { try { recognition.abort(); } catch (_) {} recognition = null; }
-  if (sourceNode) { try { sourceNode.disconnect(); } catch (_) {} sourceNode = null; }
-  if (destNode) { try { destNode.disconnect(); } catch (_) {} destNode = null; }
-  if (audioContext) { try { audioContext.close(); } catch (_) {} audioContext = null; }
-  if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
-  sendToTab({ action: 'stop' });
-  log('Stopped');
+function stopPolling() {
+  clearInterval(pollTimer);
+  pollTimer = null;
 }
 
-document.getElementById('startBtn').addEventListener('click', async () => {
+// ---- start ------------------------------------------------------------------
+
+startBtn.addEventListener('click', async () => {
   [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const sourceLang = document.getElementById('sourceLang').value;
-  log('Start: tab=' + activeTab.id + ' lang=' + sourceLang);
-  setStatus(true);
+  if (!activeTab) { setStatus('error', 'No active tab found.'); return; }
 
-  // Step 1: request mic permission for the extension popup via getUserMedia.
-  // This is required for webkitSpeechRecognition to work in extension pages.
-  // We immediately stop the mic stream — we only need the permission grant.
-  try {
-    const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    micStream.getTracks().forEach(t => t.stop());
-    log('Mic permission granted');
-  } catch (e) {
-    log('Mic permission denied: ' + e.message);
-    document.getElementById('status').textContent = 'Allow microphone access when prompted, then try again';
-    setStatus(false);
-    return;
-  }
+  log('Starting — tab=' + activeTab.id + ' mode=' + currentMode + ' lang=' + sourceLangEl.value);
+  startBtn.style.display = 'none';
+  stopBtn.style.display  = 'block';
+  setStatus('info', 'Starting...');
 
-  // Step 2: capture tab audio
-  chrome.tabCapture.capture({ audio: true, video: false }, (stream) => {
-    if (chrome.runtime.lastError || !stream) {
-      const err = (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'No stream';
-      log('tabCapture failed: ' + err);
-      document.getElementById('status').textContent = 'Error: ' + err;
-      setStatus(false);
+  // Clear any previous session flags
+  await chrome.storage.session.remove(['lastError', 'sessionStopped', 'stopReason']);
+
+  // Tell content script to show overlay
+  chrome.tabs.sendMessage(activeTab.id, { action: 'start' }).catch(() => {});
+
+  // Tell background to capture tab audio and start offscreen session
+  chrome.runtime.sendMessage({
+    action: 'popupStart',
+    tabId:  activeTab.id,
+    mode:   currentMode,
+    lang:   sourceLangEl.value
+  }, (res) => {
+    if (chrome.runtime.lastError || (res && !res.ok)) {
+      const err = (res && res.error) || (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'Failed to start';
+      log('Start failed: ' + err);
+      setStatus('error', err);
+      startBtn.style.display = 'block';
+      stopBtn.style.display  = 'none';
       return;
     }
-    log('Capture OK, tracks=' + stream.getAudioTracks().length);
     isRunning = true;
-    mediaStream = stream;
-
-    sendToTab({ action: 'start' });
-    startRecognition(sourceLang, stream);
+    setStatus('info', currentMode === 'translate' ? 'Translating...' : 'Transcribing...');
+    log('Session started.');
+    chrome.storage.session.set({ isRunning: true, runningMode: currentMode, runningTabId: activeTab.id });
+    startPolling();
   });
 });
 
-document.getElementById('stopBtn').addEventListener('click', () => {
-  log('Stop');
-  stopAll();
-  setStatus(false);
+// ---- stop -------------------------------------------------------------------
+
+stopBtn.addEventListener('click', async () => {
+  log('User stopped.');
+  stopPolling();
+  isRunning = false;
+  startBtn.style.display = 'block';
+  stopBtn.style.display  = 'none';
+  setStatus('', '');
+  chrome.storage.session.remove(['isRunning', 'runningMode', 'runningTabId']);
+  if (activeTab) {
+    chrome.tabs.sendMessage(activeTab.id, { action: 'stop' }).catch(() => {});
+  }
+  chrome.runtime.sendMessage({ action: 'popupStop' });
 });
 
 // ---- init -------------------------------------------------------------------
 
-document.addEventListener('DOMContentLoaded', async () => {
-  loadSettings();
-  [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  log('Ready, tab=' + (activeTab && activeTab.id));
+loadSettings();
+checkMicPermission();
+chrome.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
+  activeTab = tabs[0] || null;
+  log('Ready — tab=' + (activeTab && activeTab.id));
+
+  // Restore running state if a session was already active before popup was closed
+  const data = await chrome.storage.session.get(['isRunning', 'runningMode', 'runningTabId']);
+  if (data.isRunning && data.runningTabId === (activeTab && activeTab.id)) {
+    isRunning = true;
+    currentMode = data.runningMode || 'translate';
+    setMode(currentMode);
+    startBtn.style.display = 'none';
+    stopBtn.style.display  = 'block';
+    setStatus('info', currentMode === 'translate' ? 'Translating...' : 'Transcribing...');
+    log('Session already running — resumed UI.');
+    startPolling();
+  }
 });
